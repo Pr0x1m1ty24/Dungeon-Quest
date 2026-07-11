@@ -306,6 +306,12 @@ let gameMode = 'normal'; // 'normal' | 'endless'
 // persisted as part of that mode's save data.
 let endlessLevel = 1;
 
+// The highest endlessLevel ever reached for the profile currently loaded
+// (1-based). Unlike endlessLevel, this never resets on death/restart --
+// only advanceEndlessLevel(), continueSlot(), and triggerGameOver() ever
+// raise it, and only handleNewGame() (a genuinely fresh profile) resets it.
+let bestEndlessLevel = 1;
+
 // Which save slot (0, 1, or 2) the current run is tied to, or null when no
 // run is in progress. autoSave() is a no-op while this is null, which is
 // what makes browsing the title screen never write to localStorage.
@@ -580,6 +586,7 @@ function createEndlessRoom(level) {
  *  so leaving right after a clear never loses the advance. */
 function advanceEndlessLevel() {
   endlessLevel += 1;
+  if (endlessLevel > bestEndlessLevel) bestEndlessLevel = endlessLevel;
   rooms = [[createEndlessRoom(endlessLevel)]];
   currentRow = 0;
   currentCol = 0;
@@ -1677,6 +1684,8 @@ function updateMinimap() {
 function triggerGameOver() {
   gameOver = true;
   if (gameMode === 'endless') {
+    if (endlessLevel > bestEndlessLevel) bestEndlessLevel = endlessLevel;
+    autoSave(); // persist the new best immediately, same as every other progress-relevant moment
     showEndOverlay('You Died', `You reached level ${endlessLevel}. The dungeon claims another hero.`);
   } else {
     showEndOverlay('You Died', 'The dungeon claims another hero. Take heart, and try again.');
@@ -1799,7 +1808,10 @@ function buildSaveData() {
     equippedArmorId: player.equippedArmorId,
     wins: player.wins,
   };
-  if (gameMode === 'endless') data.endlessLevel = endlessLevel;
+  if (gameMode === 'endless') {
+    data.endlessLevel = endlessLevel;
+    data.bestEndlessLevel = bestEndlessLevel;
+  }
   return data;
 }
 
@@ -1853,6 +1865,7 @@ function handleNewGame(slotIndex) {
 
   activeSlot = slotIndex;
   currentProfileName = profileName;
+  if (gameMode === 'endless') bestEndlessLevel = 1; // fresh profile -- don't inherit a value left over from a previously browsed slot
   startNewGame();
   autoSave(); // ties the slot to this profile immediately, even before any progress is made
   enterGame();
@@ -1870,6 +1883,8 @@ function continueSlot(slotIndex) {
   startNewGame();
   if (gameMode === 'endless') {
     endlessLevel = save.endlessLevel || 1;
+    // older saves predate bestEndlessLevel -- fall back to the current level, since that's a lower bound on the best ever reached
+    bestEndlessLevel = Math.max(save.bestEndlessLevel || 1, endlessLevel);
     rooms = [[createEndlessRoom(endlessLevel)]];
     currentRow = 0;
     currentCol = 0;
@@ -1912,6 +1927,11 @@ function renderTitleScreen() {
         endlessLine.className = 'save-slot-detail';
         endlessLine.textContent = `Endless: Level ${save.endlessLevel || 1}`;
         box.appendChild(endlessLine);
+
+        const bestLine = document.createElement('div');
+        bestLine.className = 'save-slot-detail';
+        bestLine.textContent = `Best: Level ${save.bestEndlessLevel || 1}`;
+        box.appendChild(bestLine);
 
         const charLevelLine = document.createElement('div');
         charLevelLine.className = 'save-slot-detail';
