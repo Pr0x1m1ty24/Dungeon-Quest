@@ -135,7 +135,38 @@
       <div id="splash-screen" class="overlay">
         <div class="overlay-box title-screen-box">
           <h1 class="title-screen-heading">Dungeon Quest</h1>
-          <button id="play-btn" type="button">Play</button>
+          <div class="splash-buttons">
+            <button id="play-btn" type="button">Play</button>
+            <button id="shop-btn" type="button">Shop</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ---------- Shop screen ---------- -->
+      <!-- Reached from the splash screen's Shop button (see showShopScreen()
+           in game.js). Lets the player spend the global shopCurrency (earned
+           from Normal Mode boss wins, see triggerVictory()) to send weapon/
+           armor items directly into any existing save slot's inventory,
+           across both Normal and Endless mode, without needing a live game
+           session for that slot. The Back button returns to the splash
+           screen. -->
+      <div id="shop-screen" class="overlay hidden">
+        <div class="overlay-box title-screen-box shop-box">
+          <h1 class="title-screen-heading">Shop</h1>
+          <div class="shop-currency">Currency: <span id="shop-currency-amount">0</span></div>
+          <p id="shop-message" class="shop-message"></p>
+          <div id="shop-items-grid" class="shop-items-grid"><!-- populated by game.js --></div>
+
+          <!-- Hidden until a Buy button is clicked (see openSlotPicker() in
+               game.js); lists every existing save slot across both modes to
+               choose where the purchased item should be sent. -->
+          <div id="shop-slot-picker" class="shop-slot-picker js-hidden">
+            <h3 id="shop-slot-picker-title">Send to which save?</h3>
+            <div id="shop-slot-list" class="shop-slot-list"><!-- populated by game.js --></div>
+            <button id="shop-slot-cancel-btn" type="button" class="mode-back-btn">Cancel</button>
+          </div>
+
+          <button id="shop-back-btn" type="button" class="mode-back-btn">&larr; Back</button>
         </div>
       </div>
 

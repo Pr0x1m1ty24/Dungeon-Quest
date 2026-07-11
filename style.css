@@ -566,6 +566,121 @@ canvas#gameCanvas {
   color: #d8a44c;
 }
 
+/* ----------------------------- Shop screen ------------------------------ */
+
+.splash-buttons {
+  display: flex;
+  gap: 14px;
+  justify-content: center;
+}
+
+.shop-box {
+  width: 640px;
+}
+
+.shop-currency {
+  font-size: 18px;
+  font-weight: bold;
+  color: #d8a44c;
+  text-shadow: 0 0 8px rgba(216, 164, 76, 0.4);
+  margin-bottom: 6px;
+}
+
+.shop-message {
+  min-height: 18px;
+  font-size: 13px;
+  color: #7fd858;
+  margin-bottom: 10px;
+}
+
+.shop-message-error {
+  color: #e88a8a;
+}
+
+.shop-items-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+  max-height: 360px;
+  overflow-y: auto;
+  margin-bottom: 20px;
+  padding: 4px;
+}
+
+.shop-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 6px;
+  background: #241d16;
+  border: 2px solid #4a3a24;
+  border-radius: 6px;
+  color: #e8ddc7;
+}
+
+.shop-buy-btn {
+  font-family: inherit;
+  font-size: 12px;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  padding: 6px 16px;
+  border-radius: 5px;
+  border: 1px solid #4a3a24;
+  background: linear-gradient(180deg, #d8a44c, #93691f);
+  color: #241d16;
+  font-weight: bold;
+  cursor: pointer;
+}
+
+.shop-buy-btn:hover {
+  filter: brightness(1.1);
+}
+
+.shop-slot-picker {
+  margin-bottom: 18px;
+  padding: 14px;
+  background: #1c1712;
+  border: 1px solid #5a4526;
+  border-radius: 8px;
+}
+
+.shop-slot-picker h3 {
+  font-size: 14px;
+  color: #d8a44c;
+  margin-bottom: 10px;
+}
+
+.shop-slot-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: center;
+  margin-bottom: 12px;
+}
+
+.shop-slot-btn {
+  font-family: inherit;
+  font-size: 12px;
+  padding: 8px 14px;
+  border-radius: 5px;
+  border: 1px solid #4a3a24;
+  background: #241d16;
+  color: #e8ddc7;
+  cursor: pointer;
+}
+
+.shop-slot-btn:hover {
+  border-color: #d8a44c;
+  color: #d8a44c;
+}
+
+.shop-slot-empty {
+  color: #9c9077;
+  font-size: 13px;
+  padding: 10px 0;
+}
+
 /* --------------------------- Utility ----------------------------------- */
 
 .js-hidden {

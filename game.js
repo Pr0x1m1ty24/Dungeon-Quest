@@ -109,6 +109,15 @@ const TIER_COLORS = {
   diamond: '#5fd8e6',
 };
 
+// --- Shop ---
+// A global currency, earned one at a time from Normal Mode boss wins (see
+// triggerVictory()) and spent in the shop to send weapon/armor items
+// directly into any existing save slot's inventory. Deliberately stored
+// under its own localStorage key rather than as part of any profile's save
+// data -- it's shared across every slot in both modes, not tied to one.
+const SHOP_CURRENCY_KEY = 'dungeonQuest.shopCurrency';
+const SHOP_ITEM_COSTS = { bronze: 5, iron: 10, gold: 20, diamond: 25 };
+
 // How fast looping sprite animations (idle/walk/run/death) play back. 10fps
 // is a common speed for chunky pixel-art sprites -- fast enough to read as
 // motion, slow enough that individual frames are still visible.
@@ -1695,6 +1704,7 @@ function triggerGameOver() {
 function triggerVictory() {
   victory = true;
   player.wins += 1;
+  addShopCurrency(1); // every boss win (any Normal Mode slot) feeds the same shared shop total
   autoSave(); // persist the new win count immediately, same as every other progress-relevant moment
   showEndOverlay('Victory!', `Boss defeated! Total wins: ${player.wins}. The dungeon is cleared... for now.`);
 }
@@ -2058,6 +2068,244 @@ function handlePlay() {
 
 
 // -----------------------------------------------------------------------------
+// SECTION 12b: Shop
+// -----------------------------------------------------------------------------
+// Reached from the splash screen (see handlePlay()'s sibling, showShopScreen()
+// below) rather than from the title screen -- the shop isn't tied to any one
+// save slot or game mode, it can send an item to any of them. Every read/
+// write here goes straight to localStorage by raw key, not through
+// readSave()/writeSave()/saveKey() (which all depend on the `gameMode`
+// global for a slot tied to the *currently active* run) -- the shop has no
+// active run at all, and needs to reach into slots across both modes at
+// once.
+
+function getShopCurrency() {
+  const raw = localStorage.getItem(SHOP_CURRENCY_KEY);
+  const value = raw === null ? 0 : parseInt(raw, 10);
+  return Number.isFinite(value) ? value : 0;
+}
+
+function setShopCurrency(amount) {
+  localStorage.setItem(SHOP_CURRENCY_KEY, String(amount));
+}
+
+function addShopCurrency(amount) {
+  setShopCurrency(getShopCurrency() + amount);
+}
+
+/** Scans all 6 possible save keys (3 Normal + 3 Endless) and returns one
+ *  entry per slot that's actually filled, each carrying enough to both
+ *  label it in the slot picker and read/write its save data directly. */
+function listAllFilledSlots() {
+  const slots = [];
+  for (const mode of ['normal', 'endless']) {
+    const prefix = mode === 'endless' ? ENDLESS_SAVE_KEY_PREFIX : SAVE_KEY_PREFIX;
+    for (let slotIndex = 0; slotIndex < SAVE_SLOT_COUNT; slotIndex++) {
+      const key = prefix + slotIndex;
+      const raw = localStorage.getItem(key);
+      if (!raw) continue;
+      try {
+        slots.push({ mode, slotIndex, key, save: JSON.parse(raw) });
+      } catch (e) {
+        // Corrupted/foreign data in this key -- treat it as empty, same as readSave() does.
+      }
+    }
+  }
+  return slots;
+}
+
+/** A collision-safe id for an item created outside any live game session
+ *  (no `nextItemId` counter to draw from here, since the shop can write into
+ *  a slot that isn't the one currently loaded, if any is). Combining the
+ *  current time with a random component keeps two purchases in the same
+ *  millisecond from ever colliding. */
+function generateShopItemId() {
+  return Date.now() * 1000 + randomInt(0, 999);
+}
+
+function showShopMessage(text, isError) {
+  const el = document.getElementById('shop-message');
+  el.textContent = text;
+  el.classList.toggle('shop-message-error', !!isError);
+}
+
+function clearShopMessage() {
+  showShopMessage('', false);
+}
+
+/** Rebuilds the 8 purchasable-item tiles (weapon/armor x bronze/iron/gold/
+ *  diamond) and refreshes the currency total. Reuses the same tier-colored
+ *  placeholder styling as the inventory panel (see renderInventoryPanel())
+ *  for visual consistency, but tiles here are static (no click-to-equip --
+ *  each has its own Buy button, since one purchase can be made repeatedly
+ *  for different slots). */
+function renderShopScreen() {
+  document.getElementById('shop-currency-amount').textContent = getShopCurrency();
+
+  const grid = document.getElementById('shop-items-grid');
+  grid.innerHTML = '';
+
+  for (const category of ITEM_CATEGORIES) {
+    for (const tier of ITEM_TIERS) {
+      const cost = SHOP_ITEM_COSTS[tier];
+
+      const box = document.createElement('div');
+      box.className = `shop-item tier-${tier}`;
+      box.dataset.category = category;
+      box.dataset.tier = tier;
+
+      const icon = document.createElement('div');
+      icon.className = `item-icon tier-${tier}-bg`;
+      const img = document.createElement('img');
+      img.src = `assets/items/${category}_${tier}.png`;
+      img.onerror = () => { img.style.display = 'none'; }; // same fallback contract as the inventory panel
+      icon.appendChild(img);
+
+      const bonus = category === 'weapon'
+        ? `+${WEAPON_ATTACK_BONUS[tier]} ATK`
+        : `+${ARMOR_HEALTH_BONUS[tier]} HP`;
+      const label = document.createElement('div');
+      label.className = 'item-label';
+      label.innerHTML = `<strong>${capitalize(tier)}</strong><br>${capitalize(category)}<br>${bonus}<br>Cost: ${cost}`;
+
+      const buyBtn = document.createElement('button');
+      buyBtn.type = 'button';
+      buyBtn.className = 'shop-buy-btn';
+      buyBtn.textContent = 'Buy';
+      buyBtn.addEventListener('click', () => {
+        clearShopMessage();
+        openSlotPicker(category, tier);
+      });
+
+      box.appendChild(icon);
+      box.appendChild(label);
+      box.appendChild(buyBtn);
+      grid.appendChild(box);
+    }
+  }
+}
+
+/** Shows the slot-picker panel for a given category/tier: one button per
+ *  existing save slot across both modes, or a message telling the player to
+ *  create a profile first if there are none at all yet. */
+function openSlotPicker(category, tier) {
+  const cost = SHOP_ITEM_COSTS[tier];
+  const slots = listAllFilledSlots();
+
+  document.getElementById('shop-slot-picker-title').textContent =
+    `Send ${capitalize(tier)} ${capitalize(category)} (${cost} currency) to:`;
+
+  const listEl = document.getElementById('shop-slot-list');
+  listEl.innerHTML = '';
+
+  if (slots.length === 0) {
+    const msg = document.createElement('p');
+    msg.className = 'shop-slot-empty';
+    msg.textContent = 'No save slots exist yet -- create a profile first from Play.';
+    listEl.appendChild(msg);
+  } else {
+    for (const slot of slots) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'shop-slot-btn';
+      const name = slot.save.profileName || 'Hero';
+      const modeLabel = slot.mode === 'endless' ? 'Endless' : 'Normal';
+      btn.textContent = `${name} (${modeLabel})`;
+      btn.addEventListener('click', () => purchaseItem(category, tier, slot.key, slot.mode));
+      listEl.appendChild(btn);
+    }
+  }
+
+  document.getElementById('shop-slot-picker').classList.remove('js-hidden');
+}
+
+function closeSlotPicker() {
+  document.getElementById('shop-slot-picker').classList.add('js-hidden');
+}
+
+/** Spends currency to send one item into a specific slot's save data,
+ *  entirely by reading/writing localStorage directly -- there's no live
+ *  player object for that slot to update (it may not even be the slot
+ *  currently loaded, if any is). Auto-equips the new item only if it beats
+ *  whatever's currently equipped there, compared via the same
+ *  WEAPON_ATTACK_BONUS/ARMOR_HEALTH_BONUS tables recalculatePlayerStats()
+ *  uses for a live player. */
+function purchaseItem(category, tier, key, mode) {
+  const cost = SHOP_ITEM_COSTS[tier];
+  const currency = getShopCurrency();
+  if (currency < cost) {
+    showShopMessage(`Not enough currency -- need ${cost}, have ${currency}.`, true);
+    return;
+  }
+
+  const raw = localStorage.getItem(key);
+  if (!raw) {
+    showShopMessage('That save no longer exists.', true);
+    closeSlotPicker();
+    renderShopScreen();
+    return;
+  }
+
+  let save;
+  try {
+    save = JSON.parse(raw);
+  } catch (e) {
+    showShopMessage('That save is corrupted and could not be updated.', true);
+    return;
+  }
+
+  // Same shape as createItemDrop()'s items -- x/y/width/height are only
+  // ever read for items still lying on a room floor, never for inventory
+  // items, but keeping every field present matches the shape exactly.
+  const newItem = {
+    id: generateShopItemId(),
+    category,
+    tier,
+    x: 0,
+    y: 0,
+    width: ITEM_DROP_SIZE,
+    height: ITEM_DROP_SIZE,
+  };
+
+  save.inventory = save.inventory || [];
+  save.inventory.push(newItem);
+
+  const equippedIdField = category === 'weapon' ? 'equippedWeaponId' : 'equippedArmorId';
+  const bonusTable = category === 'weapon' ? WEAPON_ATTACK_BONUS : ARMOR_HEALTH_BONUS;
+  const currentTier = savedEquippedTier(save, save[equippedIdField]);
+  const currentBonus = currentTier ? bonusTable[currentTier] : 0;
+  if (bonusTable[tier] > currentBonus) {
+    save[equippedIdField] = newItem.id;
+  }
+
+  localStorage.setItem(key, JSON.stringify(save));
+  setShopCurrency(currency - cost);
+
+  const name = save.profileName || 'Hero';
+  const modeLabel = mode === 'endless' ? 'Endless' : 'Normal';
+  showShopMessage(`Sent to ${name} (${modeLabel})!`, false);
+  closeSlotPicker();
+  renderShopScreen();
+}
+
+/** The splash screen's Shop button: hides the splash and shows the shop
+ *  screen in its place. */
+function showShopScreen() {
+  document.getElementById('splash-screen').classList.add('hidden');
+  clearShopMessage();
+  closeSlotPicker();
+  renderShopScreen();
+  document.getElementById('shop-screen').classList.remove('hidden');
+}
+
+/** The shop screen's Back button: returns to the splash screen. */
+function hideShopScreen() {
+  document.getElementById('shop-screen').classList.add('hidden');
+  document.getElementById('splash-screen').classList.remove('hidden');
+}
+
+
+// -----------------------------------------------------------------------------
 // SECTION 13: Main loop and startup
 // -----------------------------------------------------------------------------
 
@@ -2101,6 +2349,9 @@ function init() {
   document.getElementById('close-inventory-btn').addEventListener('click', toggleInventory);
   document.getElementById('menu-btn').addEventListener('click', goToMenu);
   document.getElementById('play-btn').addEventListener('click', handlePlay);
+  document.getElementById('shop-btn').addEventListener('click', showShopScreen);
+  document.getElementById('shop-back-btn').addEventListener('click', hideShopScreen);
+  document.getElementById('shop-slot-cancel-btn').addEventListener('click', closeSlotPicker);
   document.getElementById('mode-normal-btn').addEventListener('click', () => chooseMode('normal'));
   document.getElementById('mode-endless-btn').addEventListener('click', () => chooseMode('endless'));
   document.getElementById('mode-back-btn').addEventListener('click', showModeSelect);
