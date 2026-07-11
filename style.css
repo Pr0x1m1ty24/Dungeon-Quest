@@ -546,6 +546,13 @@ canvas#gameCanvas {
   margin-bottom: 18px;
 }
 
+.title-screen-actions {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+  margin-bottom: 18px;
+}
+
 .mode-back-btn {
   display: block;
   margin: 0 auto 18px;
@@ -559,6 +566,12 @@ canvas#gameCanvas {
   border-radius: 5px;
   color: #b8ac8f;
   cursor: pointer;
+}
+
+/* Inside the flex row above, spacing comes from the row's own gap, not each
+   button's individual auto-centering margin. */
+.title-screen-actions .mode-back-btn {
+  margin: 0;
 }
 
 .mode-back-btn:hover {

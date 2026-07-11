@@ -325,6 +325,15 @@ let bestEndlessLevel = 1;
 // run is in progress. autoSave() is a no-op while this is null, which is
 // what makes browsing the title screen never write to localStorage.
 let activeSlot = null;
+// The gameMode the active run was actually loaded in, captured alongside
+// activeSlot by handleNewGame()/continueSlot(). `gameMode` itself can drift
+// away from this afterward (e.g. Menu -> Change Mode while a run sits
+// paused in the background) without activeSlot being cleared -- comparing
+// against this snapshot, not the live `gameMode` global, is what lets the
+// shop (see purchaseItem()) tell a genuine "buying for my own paused run"
+// from a same-numbered slot in the *other* mode that just happens to share
+// activeSlot's number.
+let activeSlotMode = null;
 let currentProfileName = '';
 
 // Every dropped weapon/armor item gets a unique id so equipping can refer to
@@ -1874,6 +1883,7 @@ function handleNewGame(slotIndex) {
   const profileName = input.trim() || 'Hero';
 
   activeSlot = slotIndex;
+  activeSlotMode = gameMode;
   currentProfileName = profileName;
   if (gameMode === 'endless') bestEndlessLevel = 1; // fresh profile -- don't inherit a value left over from a previously browsed slot
   startNewGame();
@@ -1889,6 +1899,7 @@ function continueSlot(slotIndex) {
   if (!save) return;
 
   activeSlot = slotIndex;
+  activeSlotMode = gameMode;
   currentProfileName = save.profileName || 'Hero';
   startNewGame();
   if (gameMode === 'endless') {
@@ -2211,7 +2222,7 @@ function openSlotPicker(category, tier) {
       const name = slot.save.profileName || 'Hero';
       const modeLabel = slot.mode === 'endless' ? 'Endless' : 'Normal';
       btn.textContent = `${name} (${modeLabel})`;
-      btn.addEventListener('click', () => purchaseItem(category, tier, slot.key, slot.mode));
+      btn.addEventListener('click', () => purchaseItem(category, tier, slot.key, slot.mode, slot.slotIndex));
       listEl.appendChild(btn);
     }
   }
@@ -2223,14 +2234,20 @@ function closeSlotPicker() {
   document.getElementById('shop-slot-picker').classList.add('js-hidden');
 }
 
-/** Spends currency to send one item into a specific slot's save data,
- *  entirely by reading/writing localStorage directly -- there's no live
- *  player object for that slot to update (it may not even be the slot
- *  currently loaded, if any is). Auto-equips the new item only if it beats
- *  whatever's currently equipped there, compared via the same
+/** Spends currency to send one item into a specific slot's save data.
+ *  Normally that means reading/writing localStorage directly -- there's no
+ *  live player object for an arbitrary slot to update (it may not even be
+ *  the slot currently loaded, if any is). But when the target slot IS the
+ *  run currently loaded (paused behind the title screen via Menu), the live
+ *  `player` object is the actual source of truth, not the localStorage
+ *  snapshot -- it can hold progress (e.g. a floor item just picked up) that
+ *  hasn't hit an autosave point yet, so we apply the purchase there instead
+ *  and let autoSave() persist the merged result, same as equipItem() does.
+ *  Either way, the new item auto-equips only if it beats whatever's
+ *  currently equipped in that slot, compared via the same
  *  WEAPON_ATTACK_BONUS/ARMOR_HEALTH_BONUS tables recalculatePlayerStats()
  *  uses for a live player. */
-function purchaseItem(category, tier, key, mode) {
+function purchaseItem(category, tier, key, mode, slotIndex) {
   const cost = SHOP_ITEM_COSTS[tier];
   const currency = getShopCurrency();
   if (currency < cost) {
@@ -2238,21 +2255,10 @@ function purchaseItem(category, tier, key, mode) {
     return;
   }
 
-  const raw = localStorage.getItem(key);
-  if (!raw) {
-    showShopMessage('That save no longer exists.', true);
-    closeSlotPicker();
-    renderShopScreen();
-    return;
-  }
-
-  let save;
-  try {
-    save = JSON.parse(raw);
-  } catch (e) {
-    showShopMessage('That save is corrupted and could not be updated.', true);
-    return;
-  }
+  // activeSlotMode (not the possibly-since-changed `gameMode` global) is
+  // what activeSlot was actually loaded under -- see its declaration for
+  // why comparing against `gameMode` here would be unsafe.
+  const isActiveRun = activeSlot !== null && slotIndex === activeSlot && mode === activeSlotMode && gameMode === activeSlotMode;
 
   // Same shape as createItemDrop()'s items -- x/y/width/height are only
   // ever read for items still lying on a room floor, never for inventory
@@ -2267,41 +2273,84 @@ function purchaseItem(category, tier, key, mode) {
     height: ITEM_DROP_SIZE,
   };
 
-  save.inventory = save.inventory || [];
-  save.inventory.push(newItem);
-
   const equippedIdField = category === 'weapon' ? 'equippedWeaponId' : 'equippedArmorId';
   const bonusTable = category === 'weapon' ? WEAPON_ATTACK_BONUS : ARMOR_HEALTH_BONUS;
-  const currentTier = savedEquippedTier(save, save[equippedIdField]);
-  const currentBonus = currentTier ? bonusTable[currentTier] : 0;
-  if (bonusTable[tier] > currentBonus) {
-    save[equippedIdField] = newItem.id;
+  let profileName;
+
+  if (isActiveRun) {
+    player.inventory.push(newItem);
+    const currentEquipped = getEquippedItem(category);
+    const currentBonus = currentEquipped ? bonusTable[currentEquipped.tier] : 0;
+    if (bonusTable[tier] > currentBonus) {
+      player[equippedIdField] = newItem.id;
+    }
+    nextItemId = Math.max(nextItemId, newItem.id + 1); // keep future drops this session id-safe, same as applySaveToPlayer()
+    recalculatePlayerStats();
+    updateHUD();
+    autoSave(); // persists the merged live state -- the freshest picture of this run
+    profileName = currentProfileName;
+  } else {
+    const raw = localStorage.getItem(key);
+    if (!raw) {
+      showShopMessage('That save no longer exists.', true);
+      closeSlotPicker();
+      renderShopScreen();
+      return;
+    }
+
+    let save;
+    try {
+      save = JSON.parse(raw);
+    } catch (e) {
+      showShopMessage('That save is corrupted and could not be updated.', true);
+      return;
+    }
+
+    save.inventory = save.inventory || [];
+    save.inventory.push(newItem);
+
+    const currentTier = savedEquippedTier(save, save[equippedIdField]);
+    const currentBonus = currentTier ? bonusTable[currentTier] : 0;
+    if (bonusTable[tier] > currentBonus) {
+      save[equippedIdField] = newItem.id;
+    }
+
+    localStorage.setItem(key, JSON.stringify(save));
+    profileName = save.profileName || 'Hero';
   }
 
-  localStorage.setItem(key, JSON.stringify(save));
   setShopCurrency(currency - cost);
 
-  const name = save.profileName || 'Hero';
   const modeLabel = mode === 'endless' ? 'Endless' : 'Normal';
-  showShopMessage(`Sent to ${name} (${modeLabel})!`, false);
+  showShopMessage(`Sent to ${profileName || 'Hero'} (${modeLabel})!`, false);
   closeSlotPicker();
   renderShopScreen();
 }
 
-/** The splash screen's Shop button: hides the splash and shows the shop
+// Which overlay screen (by element id) the shop was opened from, and
+// therefore where its Back button should return to -- set right before
+// showShopScreen() is called from each entry point (the splash screen's
+// Shop button and the title screen's Shop button, see init()), since
+// showShopScreen()/hideShopScreen() themselves are shared, unmodified, by
+// both entry points.
+let shopReturnScreenId = 'splash-screen';
+
+/** The Shop button's handler (splash screen or title screen, whichever set
+ *  shopReturnScreenId beforehand): hides that screen and shows the shop
  *  screen in its place. */
 function showShopScreen() {
-  document.getElementById('splash-screen').classList.add('hidden');
+  document.getElementById(shopReturnScreenId).classList.add('hidden');
   clearShopMessage();
   closeSlotPicker();
   renderShopScreen();
   document.getElementById('shop-screen').classList.remove('hidden');
 }
 
-/** The shop screen's Back button: returns to the splash screen. */
+/** The shop screen's Back button: returns to whichever screen it was opened
+ *  from (see shopReturnScreenId). */
 function hideShopScreen() {
   document.getElementById('shop-screen').classList.add('hidden');
-  document.getElementById('splash-screen').classList.remove('hidden');
+  document.getElementById(shopReturnScreenId).classList.remove('hidden');
 }
 
 
@@ -2349,7 +2398,14 @@ function init() {
   document.getElementById('close-inventory-btn').addEventListener('click', toggleInventory);
   document.getElementById('menu-btn').addEventListener('click', goToMenu);
   document.getElementById('play-btn').addEventListener('click', handlePlay);
-  document.getElementById('shop-btn').addEventListener('click', showShopScreen);
+  document.getElementById('shop-btn').addEventListener('click', () => {
+    shopReturnScreenId = 'splash-screen';
+    showShopScreen();
+  });
+  document.getElementById('title-shop-btn').addEventListener('click', () => {
+    shopReturnScreenId = 'title-screen';
+    showShopScreen();
+  });
   document.getElementById('shop-back-btn').addEventListener('click', hideShopScreen);
   document.getElementById('shop-slot-cancel-btn').addEventListener('click', closeSlotPicker);
   document.getElementById('mode-normal-btn').addEventListener('click', () => chooseMode('normal'));

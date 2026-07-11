@@ -199,7 +199,15 @@
         <div class="overlay-box title-screen-box">
           <h1 class="title-screen-heading">Dungeon Quest</h1>
           <p id="title-screen-subheading" class="title-screen-subheading">Normal Mode</p>
-          <button id="mode-back-btn" type="button" class="mode-back-btn">&larr; Change Mode</button>
+          <div class="title-screen-actions">
+            <button id="mode-back-btn" type="button" class="mode-back-btn">&larr; Change Mode</button>
+            <!-- Opens the same shop screen as the splash screen's Shop button
+                 (see showShopScreen() in game.js) without leaving the current
+                 run -- its Back button returns here instead of the splash
+                 screen, since game.js tracks which screen the shop was
+                 opened from. -->
+            <button id="title-shop-btn" type="button" class="mode-back-btn">Shop</button>
+          </div>
           <div id="save-slots" class="save-slots"><!-- populated by game.js --></div>
         </div>
       </div>
