@@ -1,0 +1,11 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(node --check game.js)",
+      "Skill(run)",
+      "Bash(npm ls *)",
+      "Bash(node -e \"require\\('playwright'\\)\")",
+      "Read(//c/Users/douka/.claude/**)"
+    ]
+  }
+}

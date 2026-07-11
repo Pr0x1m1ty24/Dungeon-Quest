@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Dungeon Quest</title>
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+  <!-- ======================================================
+       Everything the player sees lives inside #game-wrapper.
+       The <canvas> is where the actual game is drawn (rooms,
+       player, enemies, sword swings, etc). Everything else
+       here (health bar, minimap, overlays) is normal HTML/CSS
+       that sits ON TOP of the canvas, positioned with CSS.
+       This split is common in browser games: the canvas
+       handles fast-moving pixel art, while regular DOM
+       elements handle text/UI that doesn't need per-pixel
+       drawing.
+  ======================================================= -->
+  <div id="game-wrapper">
+
+    <header id="title-bar">
+      <h1>Dungeon Quest</h1>
+    </header>
+
+    <div id="game-container">
+
+      <!-- The main game canvas. Its width/height attributes below
+           define the RESOLUTION the game is drawn at (see game.js
+           ROOM_WIDTH / ROOM_HEIGHT). CSS separately controls how
+           big it appears on screen. -->
+      <canvas id="gameCanvas" width="800" height="600"></canvas>
+
+      <!-- ---------- Menu button ---------- -->
+      <!-- Small corner button, visible during play. Pauses the game and
+           returns to the title screen (see goToMenu() in game.js) without
+           saving -- only the explicit autosave points do that. -->
+      <button id="menu-btn" class="corner-btn" type="button">&#9776; Menu</button>
+
+      <!-- ---------- HUD (Heads-Up Display) ---------- -->
+      <!-- This sits in the top-left corner of the game and shows
+           the player's health, XP, level, and potion count.
+           game.js updates these elements every frame by changing
+           a CSS width (for the bars) or the text content. -->
+      <div id="hud">
+        <div class="hud-row">
+          <span class="hud-label">HP</span>
+          <div class="bar health-bar-bg">
+            <div id="health-bar-fill" class="bar-fill health-bar-fill"></div>
+            <span id="health-text" class="bar-text">100 / 100</span>
+          </div>
+        </div>
+
+        <div class="hud-row">
+          <span class="hud-label">XP</span>
+          <div class="bar xp-bar-bg">
+            <div id="xp-bar-fill" class="bar-fill xp-bar-fill"></div>
+            <span id="xp-text" class="bar-text">0 / 50</span>
+          </div>
+        </div>
+
+        <div class="hud-row hud-stats">
+          <span id="level-display" class="stat-pill">Level 1</span>
+          <span id="potion-display" class="stat-pill">🧪 x0</span>
+        </div>
+
+        <!-- Shows which weapon/armor tier is currently equipped (if any).
+             game.js recolors these to match the tier (bronze/iron/gold/
+             diamond) whenever equipment changes. -->
+        <div class="hud-row hud-stats">
+          <span id="weapon-display" class="stat-pill">⚔ None</span>
+          <span id="armor-display" class="stat-pill">🛡 None</span>
+        </div>
+      </div>
+
+      <!-- ---------- Minimap ---------- -->
+      <!-- A simple 3x3 grid of little squares representing the
+           dungeon layout. game.js toggles CSS classes on each
+           cell to mark it "visited", "current", or "boss". -->
+      <div id="minimap">
+        <div id="minimap-grid"><!-- 9 cells injected by game.js --></div>
+      </div>
+
+      <!-- ---------- Controls reminder ---------- -->
+      <div id="controls-hint">
+        <span><b>WASD / Arrows</b> Move</span>
+        <span><b>Space / Click</b> Attack</span>
+        <span><b>E</b> Drink Potion</span>
+        <span><b>I</b> Inventory</span>
+      </div>
+
+      <!-- ---------- End-of-game overlay ---------- -->
+      <!-- Hidden by default (see .hidden in style.css). game.js
+           removes the "hidden" class and fills in the title/message
+           when the player dies or defeats the boss. -->
+      <div id="end-overlay" class="overlay hidden">
+        <div class="overlay-box">
+          <h2 id="end-title">You Died</h2>
+          <p id="end-message">The dungeon claims another hero.</p>
+          <button id="restart-btn">Restart</button>
+        </div>
+      </div>
+
+      <!-- ---------- Inventory overlay ---------- -->
+      <!-- Hidden by default. Toggled with the "I" key (see toggleInventory()
+           in game.js), which also pauses the game loop while it's open.
+           game.js rebuilds #inventory-grid's contents every time this is
+           opened (and after every equip click), since the player's
+           inventory changes constantly during play. -->
+      <div id="inventory-overlay" class="overlay hidden">
+        <div class="overlay-box inventory-box">
+          <h2>Inventory</h2>
+          <p class="inventory-hint">Click an item to equip it &middot; press I to close</p>
+          <div id="inventory-grid" class="inventory-grid"><!-- populated by game.js --></div>
+          <button id="close-inventory-btn">Close</button>
+        </div>
+      </div>
+
+      <!-- ---------- Title screen ---------- -->
+      <!-- Shown first on page load (see showTitleScreen() in game.js), and
+           again whenever the player clicks the Menu button. Sits on top of
+           the canvas/HUD via the shared .overlay treatment, same as the
+           end-of-game and inventory overlays above. #save-slots is rebuilt
+           from localStorage every time this screen is shown, since save
+           data can change (new game created, slot deleted) between views. -->
+      <div id="title-screen" class="overlay">
+        <div class="overlay-box title-screen-box">
+          <h1 class="title-screen-heading">Dungeon Quest</h1>
+          <div id="save-slots" class="save-slots"><!-- populated by game.js --></div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- Our game has zero external libraries -- just plain JavaScript. -->
+  <script src="game.js"></script>
+</body>
+</html>

@@ -1,0 +1,507 @@
+/* =====================================================================
+   Dungeon Quest -- Stylesheet
+   A dark-fantasy themed UI: stone-grey backgrounds, torch-lit amber
+   accents, blood-red health bar. Nothing here needs JavaScript --
+   game.js only toggles classes / widths, the actual look lives here.
+   ===================================================================== */
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html, body {
+  height: 100%;
+  background: #0b0a0c;
+  color: #e8ddc7;
+  font-family: Georgia, 'Times New Roman', serif;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+body {
+  background:
+    radial-gradient(ellipse at center, #241f26 0%, #0b0a0c 70%);
+  padding: 16px;
+}
+
+#game-wrapper {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+#title-bar h1 {
+  font-size: 28px;
+  letter-spacing: 4px;
+  text-transform: uppercase;
+  color: #d8a44c;
+  text-shadow: 0 0 8px rgba(216, 164, 76, 0.6), 0 0 2px #000;
+}
+
+/* The game-container holds the canvas plus every HUD element,
+   all positioned relative to it so they overlay the canvas. */
+#game-container {
+  position: relative;
+  width: 800px;
+  max-width: 92vw;
+  border: 4px solid #4a3a24;
+  border-radius: 6px;
+  box-shadow:
+    0 0 0 2px #17130d,
+    0 0 24px rgba(0, 0, 0, 0.8),
+    inset 0 0 30px rgba(0, 0, 0, 0.6);
+  background: #000;
+}
+
+canvas#gameCanvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  background: #1a1622;
+  border-radius: 3px;
+}
+
+/* ---------------------------- HUD ---------------------------- */
+
+#hud {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  width: 220px;
+  padding: 10px 12px;
+  background: rgba(10, 8, 10, 0.72);
+  border: 1px solid #5a4526;
+  border-radius: 6px;
+  backdrop-filter: blur(1px);
+  pointer-events: none; /* clicks pass through to the game */
+}
+
+.hud-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.hud-row:last-child {
+  margin-bottom: 0;
+}
+
+.hud-label {
+  width: 26px;
+  font-size: 12px;
+  font-weight: bold;
+  color: #c9b98a;
+  text-shadow: 1px 1px 0 #000;
+}
+
+.bar {
+  position: relative;
+  flex: 1;
+  height: 16px;
+  border-radius: 3px;
+  background: #241d16;
+  border: 1px solid #000;
+  overflow: hidden;
+}
+
+.bar-fill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 100%;
+  width: 100%; /* set dynamically via JS */
+  transition: width 0.25s ease-out;
+}
+
+.health-bar-fill {
+  background: linear-gradient(180deg, #d94f4f, #7c1616);
+}
+
+.xp-bar-fill {
+  background: linear-gradient(180deg, #6fa8dc, #24476b);
+}
+
+.bar-text {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  color: #f5efe0;
+  text-shadow: 1px 1px 1px #000;
+}
+
+.hud-stats {
+  margin-top: 8px;
+  justify-content: space-between;
+}
+
+.stat-pill {
+  font-size: 12px;
+  background: #241d16;
+  border: 1px solid #5a4526;
+  padding: 3px 8px;
+  border-radius: 10px;
+  color: #e8ddc7;
+}
+
+/* -------------------------- Minimap -------------------------- */
+
+#minimap {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  padding: 8px;
+  background: rgba(10, 8, 10, 0.72);
+  border: 1px solid #5a4526;
+  border-radius: 6px;
+  pointer-events: none;
+}
+
+#minimap-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 18px);
+  grid-template-rows: repeat(3, 18px);
+  gap: 3px;
+}
+
+.minimap-cell {
+  width: 18px;
+  height: 18px;
+  background: #17130d;
+  border: 1px solid #3a2e1c;
+  border-radius: 2px;
+}
+
+.minimap-cell.visited {
+  background: #4a3a24;
+}
+
+.minimap-cell.boss {
+  background: #5c1f1f;
+  border-color: #8c2b2b;
+}
+
+.minimap-cell.boss.visited {
+  background: #8c2b2b;
+}
+
+.minimap-cell.current {
+  background: #d8a44c;
+  border-color: #fff2c8;
+  box-shadow: 0 0 6px #d8a44c;
+}
+
+/* ---------------------- Controls hint -------------------------- */
+
+#controls-hint {
+  position: absolute;
+  bottom: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 16px;
+  padding: 5px 12px;
+  background: rgba(10, 8, 10, 0.65);
+  border: 1px solid #4a3a24;
+  border-radius: 5px;
+  font-size: 11px;
+  color: #b8ac8f;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+#controls-hint b {
+  color: #d8a44c;
+}
+
+/* ------------------------- Menu button -------------------------- */
+
+.corner-btn {
+  position: absolute;
+  bottom: 10px;
+  right: 14px;
+  z-index: 5;
+  font-family: inherit;
+  font-size: 11px;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  padding: 5px 10px;
+  background: rgba(10, 8, 10, 0.72);
+  border: 1px solid #5a4526;
+  border-radius: 5px;
+  color: #e8ddc7;
+  cursor: pointer;
+}
+
+.corner-btn:hover {
+  border-color: #d8a44c;
+  color: #d8a44c;
+}
+
+/* --------------------------- Overlay ---------------------------- */
+
+.overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(4, 3, 4, 0.85);
+  z-index: 10;
+}
+
+.overlay.hidden {
+  display: none;
+}
+
+.overlay-box {
+  text-align: center;
+  padding: 30px 46px;
+  background: #17130d;
+  border: 2px solid #5a4526;
+  border-radius: 10px;
+  box-shadow: 0 0 40px rgba(0, 0, 0, 0.9);
+}
+
+.overlay-box h2 {
+  font-size: 32px;
+  letter-spacing: 2px;
+  color: #d8a44c;
+  text-shadow: 0 0 10px rgba(216, 164, 76, 0.5);
+  margin-bottom: 10px;
+}
+
+.overlay-box p {
+  color: #cfc3a6;
+  margin-bottom: 20px;
+  font-size: 14px;
+}
+
+.overlay-box button {
+  font-family: inherit;
+  font-size: 15px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  padding: 10px 26px;
+  background: linear-gradient(180deg, #d8a44c, #93691f);
+  border: 1px solid #4a3a24;
+  border-radius: 5px;
+  color: #241d16;
+  font-weight: bold;
+  cursor: pointer;
+}
+
+.overlay-box button:hover {
+  filter: brightness(1.1);
+}
+
+.overlay-box button:active {
+  filter: brightness(0.9);
+}
+
+/* ------------------------- Item tier colors ---------------------------- */
+/* These hex values are kept in sync with TIER_COLORS in game.js, which
+   uses the same colors to draw ground-dropped item placeholders on the
+   canvas -- so a Gold weapon looks the same shade of yellow whether it's
+   sitting on the dungeon floor or listed in the inventory panel. */
+
+.tier-bronze { color: #d98d4c; }
+.tier-iron { color: #b7b7bf; }
+.tier-gold { color: #e6c14a; }
+.tier-diamond { color: #5fd8e6; }
+
+.tier-bronze-bg { background: #c8783c; }
+.tier-iron-bg { background: #9a9a9a; }
+.tier-gold-bg { background: #e6c14a; }
+.tier-diamond-bg { background: #5fd8e6; }
+
+/* --------------------------- Inventory panel ---------------------------- */
+
+.inventory-box {
+  width: 520px;
+  max-width: 88vw;
+}
+
+.inventory-hint {
+  font-size: 12px;
+  color: #9c9077;
+}
+
+.inventory-empty {
+  color: #9c9077;
+  font-size: 13px;
+  padding: 20px 0;
+}
+
+.inventory-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+  max-height: 320px;
+  overflow-y: auto;
+  margin-bottom: 20px;
+  padding: 4px;
+}
+
+.inventory-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 4px;
+  background: #241d16;
+  border: 2px solid #4a3a24;
+  border-radius: 6px;
+  cursor: pointer;
+  font-family: inherit;
+  color: #e8ddc7;
+}
+
+.inventory-item:hover {
+  border-color: #d8a44c;
+}
+
+.inventory-item.equipped {
+  border-color: #7fd858;
+  box-shadow: 0 0 8px rgba(127, 216, 88, 0.5);
+}
+
+.item-icon {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  border-radius: 4px;
+  border: 1px solid rgba(0, 0, 0, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.item-icon img {
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+}
+
+.item-label {
+  font-size: 11px;
+  line-height: 1.4;
+  text-align: center;
+}
+
+.item-label em {
+  color: #7fd858;
+  font-style: normal;
+}
+
+/* --------------------------- Title screen ---------------------------- */
+
+.title-screen-box {
+  width: 640px;
+  max-width: 90vw;
+}
+
+.title-screen-heading {
+  font-size: 40px;
+  letter-spacing: 4px;
+  text-transform: uppercase;
+  color: #d8a44c;
+  text-shadow: 0 0 12px rgba(216, 164, 76, 0.6), 0 0 2px #000;
+  margin-bottom: 28px;
+}
+
+.save-slots {
+  display: flex;
+  gap: 14px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+
+.save-slot {
+  flex: 1 1 170px;
+  max-width: 190px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 16px 12px;
+  background: #241d16;
+  border: 2px solid #4a3a24;
+  border-radius: 8px;
+  min-height: 150px;
+  justify-content: center;
+}
+
+.save-slot-name {
+  font-size: 15px;
+  color: #d8a44c;
+  word-break: break-word;
+}
+
+.save-slot-empty-label {
+  font-size: 13px;
+  color: #9c9077;
+}
+
+.save-slot-detail {
+  font-size: 12px;
+  color: #cfc3a6;
+}
+
+.save-slot-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: center;
+  margin-top: 8px;
+}
+
+.save-slot-actions button {
+  font-family: inherit;
+  font-size: 12px;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  padding: 7px 14px;
+  border-radius: 5px;
+  border: 1px solid #4a3a24;
+  cursor: pointer;
+}
+
+/* Scoped under .save-slot-actions (rather than bare .new-game-btn etc.) so
+   these beat .overlay-box button's specificity (a class + an element
+   selector) -- these boxes reuse the .overlay-box treatment, and without
+   this the gold/red button colors below would silently lose to its plain
+   button style. */
+.save-slot-actions .new-game-btn,
+.save-slot-actions .continue-btn {
+  background: linear-gradient(180deg, #d8a44c, #93691f);
+  color: #241d16;
+  font-weight: bold;
+}
+
+.save-slot-actions .new-game-btn:hover,
+.save-slot-actions .continue-btn:hover {
+  filter: brightness(1.1);
+}
+
+.save-slot-actions .delete-btn {
+  background: #3a1414;
+  color: #e8a8a8;
+  border-color: #6b2323;
+  font-size: 11px;
+  padding: 5px 10px;
+}
+
+.save-slot-actions .delete-btn:hover {
+  background: #5c1f1f;
+}
