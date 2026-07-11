@@ -77,6 +77,16 @@ const ITEM_DROP_CHANCE_BOSS = 1;        // bosses always drop one
 const ITEM_TIERS = ['bronze', 'iron', 'gold', 'diamond']; // weakest to strongest
 const ITEM_CATEGORIES = ['weapon', 'armor'];
 
+// --- Endless mode ---
+// Every regular enemy/boss spawned in endless mode gets its health and
+// attack multiplied by (1 + ENDLESS_LEVEL_GROWTH) ^ (level - 1) -- 7%
+// compounding growth per level, so level 5 is ~1.3x, level 10 ~1.8x,
+// level 20 ~3.6x and level 30 ~7.1x a level-1 enemy: manageable early on,
+// genuinely dangerous later, without a single hard difficulty wall.
+const ENDLESS_LEVEL_GROWTH = 0.07;
+const ENDLESS_BOSS_INTERVAL = 5; // every 5th level (5, 10, 15, ...) is a boss level
+const ENDLESS_SAVE_KEY_PREFIX = 'dungeonQuest.endless.save.';
+
 // Rarity weights for which tier a drop rolls -- these don't need to add up
 // to 100, rollItemTier() just weighs each tier by its share of the total.
 const TIER_WEIGHTS = { bronze: 50, iron: 30, gold: 15, diamond: 5 };
@@ -282,6 +292,20 @@ let lastTimestamp = 0;
 // gameOver/victory/inventoryOpen do -- see gameLoop() and update().
 let onTitleScreen = true;
 
+// Which top-level game mode is active: 'normal' is the original 3x3
+// dungeon grid with a single fixed boss room; 'endless' is a single
+// enclosed room whose enemies scale up every level, with a new room
+// generated each time the current one is cleared (see SECTION 4b). Chosen
+// on the mode-select screen (see chooseMode()) and read by every function
+// that needs to branch between the two -- save keys, dungeon generation,
+// room-transition/minimap gating, the HUD, and the end-of-game overlay.
+let gameMode = 'normal'; // 'normal' | 'endless'
+
+// The current level number of an endless run (1-based). Only meaningful
+// while gameMode === 'endless' -- advanced by advanceEndlessLevel() and
+// persisted as part of that mode's save data.
+let endlessLevel = 1;
+
 // Which save slot (0, 1, or 2) the current run is tied to, or null when no
 // run is in progress. autoSave() is a no-op while this is null, which is
 // what makes browsing the title screen never write to localStorage.
@@ -296,6 +320,15 @@ let nextItemId = 1;
 // Tracks which keys are currently held down, e.g. keysDown['KeyW'] === true.
 // Movement reads this every frame so holding a key moves the player smoothly.
 const keysDown = {};
+
+// Latest mouse position, in canvas-internal coordinates (i.e. the same
+// ROOM_WIDTH x ROOM_HEIGHT space everything else is drawn in), kept up to
+// date by the canvas's 'mousemove' listener in setupInput(). Starts at the
+// canvas center so facing has a sane default before the mouse ever moves
+// over it. updatePlayerFacing() reads this every frame to point the player
+// at the cursor.
+let mouseX = ROOM_WIDTH / 2;
+let mouseY = ROOM_HEIGHT / 2;
 
 
 // -----------------------------------------------------------------------------
@@ -471,6 +504,92 @@ function rollItemTier() {
 
 
 // -----------------------------------------------------------------------------
+// SECTION 4b: Endless mode room generation
+// -----------------------------------------------------------------------------
+// Endless mode doesn't have a dungeon grid -- just one room at a time. That
+// room is still a plain room object with the same shape createDungeon()
+// produces (enemies/potions/items arrays, a `doors` object, `isBoss`), so
+// every piece of combat/rendering/pickup code that reads
+// rooms[currentRow][currentCol] keeps working unmodified; we just keep
+// `rooms` a 1x1 grid (see startNewGame()/advanceEndlessLevel()) instead of
+// a 3x3 one. Giving the room all four `doors` false means the existing
+// wall-collision code (resolveWallCollisions()) already keeps the player
+// fully enclosed -- no separate "endless room has no exits" logic needed.
+
+/** How much stronger (health/attack multiplier) an endless enemy at this
+ *  level should be compared to a level-1 one. See ENDLESS_LEVEL_GROWTH. */
+function endlessDifficultyMultiplier(level) {
+  return Math.pow(1 + ENDLESS_LEVEL_GROWTH, level - 1);
+}
+
+/** Same as createEnemy(), but scales health/attack for the given endless
+ *  level. XP value and drop chance are deliberately left untouched --  the
+ *  spec only calls for health/attack to scale, and loot rules stay the
+ *  same as normal mode. */
+function createEndlessEnemy(isBoss, type, level) {
+  const enemy = createEnemy(isBoss, type);
+  const multiplier = endlessDifficultyMultiplier(level);
+  enemy.maxHealth = Math.round(enemy.maxHealth * multiplier);
+  enemy.health = enemy.maxHealth;
+  enemy.attack = Math.round(enemy.attack * multiplier);
+  return enemy;
+}
+
+/** Builds the single room for a given endless level: a boss room every
+ *  ENDLESS_BOSS_INTERVAL-th level (reusing the same BOSS_TYPES normal mode
+ *  uses), otherwise a random handful of regular enemies (same
+ *  ENEMY_MIN_COUNT..ENEMY_MAX_COUNT range and ENEMY_TYPES pool as normal
+ *  mode) -- both scaled up for the current level. Potion odds are
+ *  unchanged from normal mode. */
+function createEndlessRoom(level) {
+  const isBossLevel = level % ENDLESS_BOSS_INTERVAL === 0;
+  const room = {
+    row: 0,
+    col: 0,
+    isStart: false,
+    isBoss: isBossLevel,
+    visited: true,
+    doors: { up: false, down: false, left: false, right: false },
+    enemies: [],
+    potions: [],
+    items: [],
+  };
+
+  if (isBossLevel) {
+    const bossType = BOSS_TYPES[randomInt(0, BOSS_TYPES.length - 1)];
+    room.enemies.push(createEndlessEnemy(true, bossType, level));
+  } else {
+    const count = randomInt(ENEMY_MIN_COUNT, ENEMY_MAX_COUNT);
+    for (let i = 0; i < count; i++) {
+      const type = ENEMY_TYPES[randomInt(0, ENEMY_TYPES.length - 1)];
+      room.enemies.push(createEndlessEnemy(false, type, level));
+    }
+  }
+
+  if (Math.random() < POTION_SPAWN_CHANCE) {
+    room.potions.push(createPotion());
+  }
+
+  return room;
+}
+
+/** Called once the current endless room has no enemies left (see
+ *  killEnemy()): advances the level counter, generates a brand new room
+ *  for it, and recenters the player in it -- a fresh room, never mid-fight
+ *  state, matching what continuing a save also does. Autosaves immediately
+ *  so leaving right after a clear never loses the advance. */
+function advanceEndlessLevel() {
+  endlessLevel += 1;
+  rooms = [[createEndlessRoom(endlessLevel)]];
+  currentRow = 0;
+  currentCol = 0;
+  player.x = ROOM_WIDTH / 2 - player.width / 2;
+  player.y = ROOM_HEIGHT / 2 - player.height / 2;
+  autoSave();
+}
+
+
+// -----------------------------------------------------------------------------
 // SECTION 5: Player
 // -----------------------------------------------------------------------------
 
@@ -506,6 +625,7 @@ function createPlayer() {
     xpToNext: xpRequiredForLevel(1),
 
     potions: 0,
+    wins: 0, // number of times this profile has defeated a boss -- see triggerVictory()
 
     // --- loot & equipment ---
     inventory: [],          // every weapon/armor item picked up, equipped or not
@@ -579,6 +699,23 @@ function setupInput() {
     if (event.button !== 0) return; // left click only
     tryAttack();
   });
+
+  // Tracks the cursor so the player can face it (see updatePlayerFacing()).
+  // event.clientX/Y are in CSS pixels relative to the browser viewport; we
+  // need canvas-internal coordinates instead (the ROOM_WIDTH x ROOM_HEIGHT
+  // space everything is drawn in), which differs whenever the canvas is
+  // rendered at a different size than its resolution -- style.css scales it
+  // to `width: 100%` of its container, so the two are rarely equal in
+  // practice. getBoundingClientRect() gives the canvas's actual on-screen
+  // size, and dividing the internal resolution by that gives the scale
+  // factor to convert one to the other.
+  canvas.addEventListener('mousemove', (event) => {
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = canvas.width / rect.width;
+    const scaleY = canvas.height / rect.height;
+    mouseX = (event.clientX - rect.left) * scaleX;
+    mouseY = (event.clientY - rect.top) * scaleY;
+  });
 }
 
 
@@ -594,13 +731,16 @@ function update(dt) {
   if (onTitleScreen || gameOver || victory || inventoryOpen) return;
 
   updatePlayerMovement(dt);
+  updatePlayerFacing();
   updateTimers(dt);
   updateAttack(dt);
   updatePlayerAnimation(dt);
   updateEnemies(dt);
   checkPotionPickup();
   checkItemPickup();
-  checkRoomTransition();
+  // Endless mode's single room has no doors to walk through (see
+  // createEndlessRoom()) -- room transitions are dungeon-grid-only.
+  if (gameMode === 'normal') checkRoomTransition();
 }
 
 /** Counts down the player's temporary timers (i-frames, attack cooldown). */
@@ -634,17 +774,40 @@ function updatePlayerMovement(dt) {
 
     player.x += dx * player.speed * dt;
     player.y += dy * player.speed * dt;
-
-    // Face whichever axis is dominant, so diagonal movement still picks a
-    // sensible sword direction.
-    if (Math.abs(dx) > Math.abs(dy)) {
-      player.facing = dx > 0 ? 'right' : 'left';
-    } else {
-      player.facing = dy > 0 ? 'down' : 'up';
-    }
   }
 
   resolveWallCollisions();
+}
+
+/**
+ * Points the player toward the mouse cursor, independent of movement --
+ * called every frame regardless of whether (or which way) the player is
+ * moving. The hero sprite only has 4 directions, so we take the angle from
+ * the player's center to the cursor and quantize it into one of 4 90-degree
+ * slices centered on right/down/left/up (e.g. any angle within 45 degrees
+ * of "straight right" counts as facing right).
+ */
+function updatePlayerFacing() {
+  const centerX = player.x + player.width / 2;
+  const centerY = player.y + player.height / 2;
+  const dx = mouseX - centerX;
+  const dy = mouseY - centerY;
+
+  // If the cursor sits (almost) exactly on the player's center, atan2 would
+  // still return a well-defined but essentially arbitrary angle -- leave
+  // the existing facing alone rather than let it flicker.
+  if (Math.hypot(dx, dy) < 1) return;
+
+  const angleDeg = Math.atan2(dy, dx) * (180 / Math.PI); // canvas y grows downward, so +90 deg is "down"
+  if (angleDeg >= -45 && angleDeg < 45) {
+    player.facing = 'right';
+  } else if (angleDeg >= 45 && angleDeg < 135) {
+    player.facing = 'down';
+  } else if (angleDeg >= -135 && angleDeg < -45) {
+    player.facing = 'up';
+  } else {
+    player.facing = 'left';
+  }
 }
 
 /**
@@ -843,7 +1006,14 @@ function killEnemy(enemy) {
     room.items.push(createItemDrop(dropX, dropY));
   }
 
-  if (enemy.isBoss) {
+  if (gameMode === 'endless') {
+    // Endless has no final boss to permanently defeat -- clearing a room
+    // (regular or boss) just advances to the next level instead of ever
+    // reaching triggerVictory().
+    if (room.enemies.length === 0) {
+      advanceEndlessLevel();
+    }
+  } else if (enemy.isBoss) {
     triggerVictory();
   }
 }
@@ -1449,6 +1619,10 @@ function updateHUD() {
   document.getElementById('level-display').textContent = `Level ${player.level}`;
   document.getElementById('potion-display').textContent = `\u{1F9EA} x${player.potions}`;
 
+  const endlessEl = document.getElementById('endless-level-display');
+  endlessEl.classList.toggle('js-hidden', gameMode !== 'endless');
+  if (gameMode === 'endless') endlessEl.textContent = `Endless: Level ${endlessLevel}`;
+
   const weapon = getEquippedItem('weapon');
   const armor = getEquippedItem('armor');
   const weaponEl = document.getElementById('weapon-display');
@@ -1502,12 +1676,18 @@ function updateMinimap() {
 
 function triggerGameOver() {
   gameOver = true;
-  showEndOverlay('You Died', 'The dungeon claims another hero. Take heart, and try again.');
+  if (gameMode === 'endless') {
+    showEndOverlay('You Died', `You reached level ${endlessLevel}. The dungeon claims another hero.`);
+  } else {
+    showEndOverlay('You Died', 'The dungeon claims another hero. Take heart, and try again.');
+  }
 }
 
 function triggerVictory() {
   victory = true;
-  showEndOverlay('Victory!', 'The boss has fallen. The dungeon is cleared... for now.');
+  player.wins += 1;
+  autoSave(); // persist the new win count immediately, same as every other progress-relevant moment
+  showEndOverlay('Victory!', `Boss defeated! Total wins: ${player.wins}. The dungeon is cleared... for now.`);
 }
 
 function showEndOverlay(title, message) {
@@ -1525,10 +1705,15 @@ function hideEndOverlay() {
  *  start and for the restart button -- callers decide separately whether
  *  that reset should be autosaved (see restartGame(), startNewGameInSlot()). */
 function startNewGame() {
-  rooms = createDungeon();
+  if (gameMode === 'endless') {
+    endlessLevel = 1;
+    rooms = [[createEndlessRoom(endlessLevel)]];
+  } else {
+    rooms = createDungeon();
+  }
   currentRow = 0;
   currentCol = 0;
-  rooms[currentRow][currentCol].visited = true;
+  if (gameMode === 'normal') rooms[currentRow][currentCol].visited = true;
 
   player = createPlayer();
 
@@ -1538,7 +1723,9 @@ function startNewGame() {
   hideEndOverlay();
   document.getElementById('inventory-overlay').classList.add('hidden');
 
-  buildMinimap();
+  // The minimap only makes sense for the 3x3 dungeon grid.
+  document.getElementById('minimap').classList.toggle('js-hidden', gameMode === 'endless');
+  if (gameMode === 'normal') buildMinimap();
   updateHUD();
 }
 
@@ -1565,8 +1752,14 @@ function restartGame() {
 const SAVE_KEY_PREFIX = 'dungeonQuest.save.';
 const SAVE_SLOT_COUNT = 3;
 
+/** Picks the localStorage key for a slot based on the currently active
+ *  game mode (see the `gameMode` global) -- normal and endless each have
+ *  their own 3 slots (ENDLESS_SAVE_KEY_PREFIX vs SAVE_KEY_PREFIX), so a
+ *  profile in one mode can never read, overwrite, or collide with a
+ *  profile in the other. */
 function saveKey(slotIndex) {
-  return SAVE_KEY_PREFIX + slotIndex;
+  const prefix = gameMode === 'endless' ? ENDLESS_SAVE_KEY_PREFIX : SAVE_KEY_PREFIX;
+  return prefix + slotIndex;
 }
 
 function readSave(slotIndex) {
@@ -1589,9 +1782,11 @@ function deleteSave(slotIndex) {
 
 /** Everything about a run that should survive a page reload. Deliberately
  *  excludes the dungeon layout/room contents (enemies, potions, floor
- *  items) -- those regenerate fresh every time a slot is loaded. */
+ *  items) -- those regenerate fresh every time a slot is loaded. Endless
+ *  saves additionally track the level reached, since that (not just
+ *  character level/gear) is the progress that matters in that mode. */
 function buildSaveData() {
-  return {
+  const data = {
     profileName: currentProfileName,
     level: player.level,
     xp: player.xp,
@@ -1602,7 +1797,10 @@ function buildSaveData() {
     inventory: player.inventory,
     equippedWeaponId: player.equippedWeaponId,
     equippedArmorId: player.equippedArmorId,
+    wins: player.wins,
   };
+  if (gameMode === 'endless') data.endlessLevel = endlessLevel;
+  return data;
 }
 
 /** Writes the current run's progress into its slot. A no-op while browsing
@@ -1626,6 +1824,7 @@ function applySaveToPlayer(save) {
   player.inventory = save.inventory || [];
   player.equippedWeaponId = save.equippedWeaponId;
   player.equippedArmorId = save.equippedArmorId;
+  player.wins = save.wins || 0; // older saves predate this field -- default them to 0 rather than undefined
 
   // Restored inventory items carry their original ids -- make sure future
   // drops this session never reuse one of them.
@@ -1659,8 +1858,9 @@ function handleNewGame(slotIndex) {
   enterGame();
 }
 
-/** Loads a filled slot: generates a fresh random dungeon (same as any new
- *  run), then restores the saved character on top of it. */
+/** Loads a filled slot: generates a fresh random dungeon (or, in endless
+ *  mode, a fresh room for whatever level was saved -- never mid-fight
+ *  state), then restores the saved character on top of it. */
 function continueSlot(slotIndex) {
   const save = readSave(slotIndex);
   if (!save) return;
@@ -1668,6 +1868,12 @@ function continueSlot(slotIndex) {
   activeSlot = slotIndex;
   currentProfileName = save.profileName || 'Hero';
   startNewGame();
+  if (gameMode === 'endless') {
+    endlessLevel = save.endlessLevel || 1;
+    rooms = [[createEndlessRoom(endlessLevel)]];
+    currentRow = 0;
+    currentCol = 0;
+  }
   applySaveToPlayer(save);
   updateHUD();
   enterGame();
@@ -1701,10 +1907,27 @@ function renderTitleScreen() {
       name.textContent = save.profileName || 'Hero';
       box.appendChild(name);
 
-      const levelLine = document.createElement('div');
-      levelLine.className = 'save-slot-detail';
-      levelLine.textContent = `Level ${save.level}`;
-      box.appendChild(levelLine);
+      if (gameMode === 'endless') {
+        const endlessLine = document.createElement('div');
+        endlessLine.className = 'save-slot-detail';
+        endlessLine.textContent = `Endless: Level ${save.endlessLevel || 1}`;
+        box.appendChild(endlessLine);
+
+        const charLevelLine = document.createElement('div');
+        charLevelLine.className = 'save-slot-detail';
+        charLevelLine.textContent = `Character Level ${save.level}`;
+        box.appendChild(charLevelLine);
+      } else {
+        const levelLine = document.createElement('div');
+        levelLine.className = 'save-slot-detail';
+        levelLine.textContent = `Level ${save.level}`;
+        box.appendChild(levelLine);
+
+        const winsLine = document.createElement('div');
+        winsLine.className = 'save-slot-detail';
+        winsLine.textContent = `Wins: ${save.wins || 0}`; // older saves predate this field
+        box.appendChild(winsLine);
+      }
 
       const weaponTier = savedEquippedTier(save, save.equippedWeaponId);
       const armorTier = savedEquippedTier(save, save.equippedArmorId);
@@ -1762,21 +1985,55 @@ function enterGame() {
   document.getElementById('title-screen').classList.add('hidden');
 }
 
-/** Shows the title screen and pauses the game loop -- used both on first
- *  load and by the Menu button. Does NOT touch activeSlot/autosave; it's
- *  purely a navigation action (see goToMenu()). */
+/** Shows the title screen and pauses the game loop -- used both by
+ *  chooseMode() and by the Menu button. Does NOT touch activeSlot/autosave;
+ *  it's purely a navigation action (see goToMenu()). Renders whichever
+ *  mode's 3 slots are currently active (see the `gameMode` global and
+ *  renderTitleScreen()), and labels the screen accordingly. */
 function showTitleScreen() {
   onTitleScreen = true;
+  document.getElementById('mode-select-screen').classList.add('hidden');
+  document.getElementById('title-screen-subheading').textContent =
+    gameMode === 'endless' ? 'Endless Mode' : 'Normal Mode';
   renderTitleScreen();
   document.getElementById('title-screen').classList.remove('hidden');
 }
 
-/** The Menu button's handler: pause and return to the title screen without
- *  saving. Closes the inventory panel first if it happened to be open, so
- *  its overlay doesn't stay stuck on top of the title screen underneath. */
+/** Shows the mode-select screen and pauses the game loop -- shown after the
+ *  splash screen's Play button, and again from the title screen's "Change
+ *  Mode" button. Picking a mode there (see chooseMode()) is what decides
+ *  which mode's save slots the title screen goes on to show. */
+function showModeSelect() {
+  onTitleScreen = true;
+  document.getElementById('title-screen').classList.add('hidden');
+  document.getElementById('mode-select-screen').classList.remove('hidden');
+}
+
+/** A mode-select button's handler: locks in which mode's 3 save slots
+ *  every subsequent save/load/new-game action applies to, then moves on to
+ *  the title screen. */
+function chooseMode(mode) {
+  gameMode = mode;
+  showTitleScreen();
+}
+
+/** The Menu button's handler: pause and return to the current mode's
+ *  title/save-slot screen without saving. Closes the inventory panel first
+ *  if it happened to be open, so its overlay doesn't stay stuck on top of
+ *  the title screen underneath. Goes straight to the save-slot screen (not
+ *  mode-select or the splash screen) -- players switch modes explicitly via
+ *  the title screen's "Change Mode" button instead. */
 function goToMenu() {
   if (inventoryOpen) toggleInventory();
   showTitleScreen();
+}
+
+/** The splash screen's Play button: hides the splash for good and reveals
+ *  the mode-select screen underneath it. Called exactly once per page
+ *  load -- nothing else in the game ever re-shows the splash screen. */
+function handlePlay() {
+  document.getElementById('splash-screen').classList.add('hidden');
+  showModeSelect();
 }
 
 
@@ -1807,7 +2064,9 @@ function gameLoop(timestamp) {
   update(dt);
   render();
   updateHUD();
-  updateMinimap();
+  // The minimap is a 3x3 dungeon-grid concept; endless mode's `rooms` is a
+  // 1x1 array, so indexing into a 3x3 worth of cells here would throw.
+  if (gameMode === 'normal') updateMinimap();
 
   requestAnimationFrame(gameLoop);
 }
@@ -1821,8 +2080,15 @@ function init() {
   document.getElementById('restart-btn').addEventListener('click', restartGame);
   document.getElementById('close-inventory-btn').addEventListener('click', toggleInventory);
   document.getElementById('menu-btn').addEventListener('click', goToMenu);
+  document.getElementById('play-btn').addEventListener('click', handlePlay);
+  document.getElementById('mode-normal-btn').addEventListener('click', () => chooseMode('normal'));
+  document.getElementById('mode-endless-btn').addEventListener('click', () => chooseMode('endless'));
+  document.getElementById('mode-back-btn').addEventListener('click', showModeSelect);
 
-  showTitleScreen();
+  // The splash screen is visible by default in the HTML (#title-screen
+  // starts with the "hidden" class) -- onTitleScreen is already true from
+  // its declaration, which is enough to keep gameLoop() paused until Play
+  // is clicked, so there's nothing else to do here to show it.
   requestAnimationFrame(gameLoop);
 }
 

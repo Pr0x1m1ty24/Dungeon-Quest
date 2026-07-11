@@ -505,3 +505,69 @@ canvas#gameCanvas {
 .save-slot-actions .delete-btn:hover {
   background: #5c1f1f;
 }
+
+/* --------------------------- Mode select ------------------------------ */
+
+.mode-select-buttons {
+  display: flex;
+  gap: 16px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+
+.mode-btn {
+  font-family: inherit;
+  font-size: 16px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  padding: 18px 32px;
+  background: linear-gradient(180deg, #d8a44c, #93691f);
+  border: 1px solid #4a3a24;
+  border-radius: 6px;
+  color: #241d16;
+  font-weight: bold;
+  cursor: pointer;
+}
+
+.mode-btn:hover {
+  filter: brightness(1.1);
+}
+
+.mode-btn:active {
+  filter: brightness(0.9);
+}
+
+.title-screen-subheading {
+  font-size: 13px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: #9c9077;
+  margin-top: -18px;
+  margin-bottom: 18px;
+}
+
+.mode-back-btn {
+  display: block;
+  margin: 0 auto 18px;
+  font-family: inherit;
+  font-size: 11px;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  padding: 5px 12px;
+  background: transparent;
+  border: 1px solid #4a3a24;
+  border-radius: 5px;
+  color: #b8ac8f;
+  cursor: pointer;
+}
+
+.mode-back-btn:hover {
+  border-color: #d8a44c;
+  color: #d8a44c;
+}
+
+/* --------------------------- Utility ----------------------------------- */
+
+.js-hidden {
+  display: none !important;
+}

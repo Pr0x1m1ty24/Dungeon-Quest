@@ -66,6 +66,14 @@
           <span id="potion-display" class="stat-pill">🧪 x0</span>
         </div>
 
+        <!-- Only shown while an endless run is active (see updateHUD() in
+             game.js) -- the endless level is tracked separately from the
+             character level above, since it measures dungeon depth, not
+             XP/gear progress. -->
+        <div class="hud-row hud-stats">
+          <span id="endless-level-display" class="stat-pill js-hidden">Endless: Level 1</span>
+        </div>
+
         <!-- Shows which weapon/armor tier is currently equipped (if any).
              game.js recolors these to match the tier (bronze/iron/gold/
              diamond) whenever equipment changes. -->
@@ -118,16 +126,49 @@
         </div>
       </div>
 
-      <!-- ---------- Title screen ---------- -->
-      <!-- Shown first on page load (see showTitleScreen() in game.js), and
-           again whenever the player clicks the Menu button. Sits on top of
-           the canvas/HUD via the shared .overlay treatment, same as the
-           end-of-game and inventory overlays above. #save-slots is rebuilt
-           from localStorage every time this screen is shown, since save
-           data can change (new game created, slot deleted) between views. -->
-      <div id="title-screen" class="overlay">
+      <!-- ---------- Splash screen ---------- -->
+      <!-- The very first thing shown on page load (see init() in game.js)
+           -- just the game name and a Play button, no save slots yet.
+           Clicking Play hides this for good and hands off to the title
+           screen below; it never reappears after that (the Menu button
+           goes straight to the title screen, skipping this). -->
+      <div id="splash-screen" class="overlay">
         <div class="overlay-box title-screen-box">
           <h1 class="title-screen-heading">Dungeon Quest</h1>
+          <button id="play-btn" type="button">Play</button>
+        </div>
+      </div>
+
+      <!-- ---------- Mode select screen ---------- -->
+      <!-- Shown after the splash screen's Play button (see handlePlay() in
+           game.js) and by the title screen's "Change Mode" button. Picking
+           a mode sets game.js's `gameMode` global and hands off to the
+           title screen below, which then shows that mode's own 3 save
+           slots. -->
+      <div id="mode-select-screen" class="overlay hidden">
+        <div class="overlay-box title-screen-box">
+          <h1 class="title-screen-heading">Dungeon Quest</h1>
+          <div class="mode-select-buttons">
+            <button id="mode-normal-btn" type="button" class="mode-btn">Normal Mode</button>
+            <button id="mode-endless-btn" type="button" class="mode-btn">Endless Mode</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ---------- Title screen ---------- -->
+      <!-- Shown after a mode is chosen on the mode select screen, and again
+           whenever the player clicks the Menu button (returns to whichever
+           mode is currently active). Sits on top of the canvas/HUD via the
+           shared .overlay treatment, same as the end-of-game and inventory
+           overlays above. #save-slots is rebuilt from localStorage every
+           time this screen is shown, since save data can change (new game
+           created, slot deleted) between views -- and which localStorage
+           keys it reads from depends on game.js's `gameMode` global. -->
+      <div id="title-screen" class="overlay hidden">
+        <div class="overlay-box title-screen-box">
+          <h1 class="title-screen-heading">Dungeon Quest</h1>
+          <p id="title-screen-subheading" class="title-screen-subheading">Normal Mode</p>
+          <button id="mode-back-btn" type="button" class="mode-back-btn">&larr; Change Mode</button>
           <div id="save-slots" class="save-slots"><!-- populated by game.js --></div>
         </div>
       </div>
